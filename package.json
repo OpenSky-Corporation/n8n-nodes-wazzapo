@@ -1,0 +1,46 @@
+{
+  "name": "n8n-nodes-wazzapo",
+  "version": "0.1.0",
+  "description": "Узлы n8n для Wazzapo (WhatsApp CRM): отправка сообщений и шаблонов, контакты, сделки, мгновенный триггер на события",
+  "keywords": [
+    "n8n-community-node-package",
+    "wazzapo",
+    "whatsapp",
+    "crm"
+  ],
+  "license": "MIT",
+  "homepage": "https://wazzapo.kz/help/api-i-sdk",
+  "author": {
+    "name": "Wazzapo",
+    "email": "info@wazzapo.kz"
+  },
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc && node scripts/copy-icons.mjs",
+    "dev": "tsc --watch",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "lint": "tsc --noEmit"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/WazzapoApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Wazzapo/Wazzapo.node.js",
+      "dist/nodes/WazzapoTrigger/WazzapoTrigger.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "n8n-workflow": "^2.49.6",
+    "typescript": "~5.9.3"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}
