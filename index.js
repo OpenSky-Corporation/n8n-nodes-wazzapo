@@ -1,2 +1,2 @@
-// Узлы и учётные данные n8n находит по разделу "n8n" в package.json; этот файл нужен только как main.
+// n8n finds nodes and credentials via the "n8n" section of package.json; this file only serves as main.
 module.exports = {};

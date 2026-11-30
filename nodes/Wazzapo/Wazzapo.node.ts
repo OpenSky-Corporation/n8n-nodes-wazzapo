@@ -9,6 +9,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import {
+	asNodeError,
 	detailOf,
 	digits,
 	errorOf,
@@ -26,77 +27,78 @@ import {
 } from './GenericFunctions';
 
 const phoneNumberField = (operations: string[]): INodeProperties => ({
-	displayName: 'Номер WhatsApp Name or ID',
+	displayName: 'WhatsApp Number Name or ID',
 	name: 'phoneNumberId',
 	type: 'options',
 	typeOptions: { loadOptionsMethod: 'getPhoneNumbers' },
 	required: true,
 	default: '',
 	description:
-		'С какого номера отправить: phone_number_id из GET /phone-numbers. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+		'The number to send from (phone_number_id from GET /phone-numbers). Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 	displayOptions: { show: { resource: ['message'], operation: operations } },
 });
 
 const properties: INodeProperties[] = [
 	{
-		displayName: 'Раздел',
+		displayName: 'Resource',
 		name: 'resource',
 		type: 'options',
 		noDataExpression: true,
 		options: [
-			{ name: 'Сообщение', value: 'message' },
-			{ name: 'Контакт', value: 'contact' },
-			{ name: 'Сделка', value: 'deal' },
+			{ name: 'Contact', value: 'contact' },
+			{ name: 'Deal', value: 'deal' },
+			{ name: 'Message', value: 'message' },
 		],
 		default: 'message',
 	},
 
-	// ─── Сообщение ──────────────────────────────────────────────────────
+	// ─── Message ────────────────────────────────────────────────────────
 	{
-		displayName: 'Действие',
+		displayName: 'Operation',
 		name: 'operation',
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['message'] } },
 		options: [
 			{
-				name: 'Отправить текст',
-				value: 'sendText',
-				action: 'Отправить текст',
-				description: 'Обычный текст: только в окне 24 часа после сообщения клиента',
+				name: 'Send Template',
+				value: 'sendTemplate',
+				action: 'Send a template message',
+				description: 'Send a template approved by Meta; allowed at any time, including the first message',
 			},
 			{
-				name: 'Отправить шаблон',
-				value: 'sendTemplate',
-				action: 'Отправить шаблон',
-				description: 'Одобренный Meta шаблон: можно в любое время, первым',
+				name: 'Send Text',
+				value: 'sendText',
+				action: 'Send a text message',
+				description: 'Send plain text; allowed only within 24 hours after the customer last wrote to you',
 			},
 		],
 		default: 'sendText',
 	},
 	phoneNumberField(['sendText', 'sendTemplate']),
 	{
-		displayName: 'Кому',
+		displayName: 'To',
 		name: 'to',
 		type: 'string',
 		required: true,
 		default: '',
 		placeholder: '77071234567',
-		description: 'Номер клиента с кодом страны, плюс и пробелы можно; 8 в начале казахстанского номера заменим на 7',
+		description:
+			'Customer phone number with country code. Plus signs and spaces are allowed; a leading 8 in a Kazakhstan number is replaced with 7.',
 		displayOptions: { show: { resource: ['message'] } },
 	},
 	{
-		displayName: 'Текст',
+		displayName: 'Text',
 		name: 'text',
 		type: 'string',
 		typeOptions: { rows: 4 },
 		required: true,
 		default: '',
-		description: 'До 4096 знаков; *жирный*, _курсив_',
+		description: 'Up to 4096 characters. WhatsApp formatting such as *bold* and _italic_ is supported.',
 		displayOptions: { show: { resource: ['message'], operation: ['sendText'] } },
 	},
 	{
-		displayName: 'Превью ссылки',
+		displayName: 'Link Preview',
 		name: 'previewUrl',
 		type: 'boolean',
 		default: false,
@@ -104,67 +106,67 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['message'], operation: ['sendText'] } },
 	},
 	{
-		displayName: 'Шаблон Name or ID',
+		displayName: 'Template Name or ID',
 		name: 'template',
 		type: 'options',
 		typeOptions: { loadOptionsMethod: 'getTemplates', loadOptionsDependsOn: ['phoneNumberId'] },
 		required: true,
 		default: '',
 		description:
-			'Одобренный шаблон номера. Вручную: имя|язык, например zapis_napominanie|ru. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			'An approved template of the selected number. To enter it manually, use name|language, for example order_update|en. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 		displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
 	},
 	{
-		displayName: 'Переменные текста',
+		displayName: 'Body Variables',
 		name: 'bodyParameters',
 		type: 'fixedCollection',
 		typeOptions: { multipleValues: true, sortable: true },
 		default: {},
-		placeholder: 'Добавить переменную',
-		description: 'Значения {{1}}, {{2}}… основного текста по порядку',
+		placeholder: 'Add Variable',
+		description: 'Values for {{1}}, {{2}}, … in the template body, in order',
 		displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
 		options: [
 			{
 				name: 'parameter',
-				displayName: 'Переменная',
-				values: [{ displayName: 'Значение', name: 'text', type: 'string', default: '' }],
+				displayName: 'Variable',
+				values: [{ displayName: 'Value', name: 'text', type: 'string', default: '' }],
 			},
 		],
 	},
 	{
-		displayName: 'Компоненты (JSON)',
+		displayName: 'Components (JSON)',
 		name: 'componentsJson',
 		type: 'json',
 		default: '',
 		description:
-			'Для сложных шаблонов (шапка с файлом, кнопки): массив components как в POST /messages/send. Если заполнено, заменяет «Переменные текста».',
+			'For complex templates (media header, buttons): the components array as in POST /messages/send. When set, it replaces Body Variables.',
 		displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
 	},
 
-	// ─── Контакт ────────────────────────────────────────────────────────
+	// ─── Contact ────────────────────────────────────────────────────────
 	{
-		displayName: 'Действие',
+		displayName: 'Operation',
 		name: 'operation',
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['contact'] } },
 		options: [
 			{
-				name: 'Создать или обновить',
+				name: 'Create or Update',
 				value: 'upsert',
-				action: 'Создать или обновить контакт',
-				description: 'Создаёт контакт; если номер уже есть, обновляет его',
+				action: 'Create or update a contact',
+				description: 'Create a new record, or update the current one if it already exists (upsert)',
 			},
 			{
-				name: 'Найти по телефону',
+				name: 'Find by Phone',
 				value: 'find',
-				action: 'Найти контакт по телефону',
+				action: 'Find a contact by phone',
 			},
 		],
 		default: 'upsert',
 	},
 	{
-		displayName: 'Телефон',
+		displayName: 'Phone',
 		name: 'phone',
 		type: 'string',
 		required: true,
@@ -173,40 +175,40 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['contact'] } },
 	},
 	{
-		displayName: 'Дополнительно',
+		displayName: 'Additional Fields',
 		name: 'contactFields',
 		type: 'collection',
-		placeholder: 'Добавить поле',
+		placeholder: 'Add Field',
 		default: {},
 		displayOptions: { show: { resource: ['contact'], operation: ['upsert'] } },
 		options: [
-			{ displayName: 'Имя', name: 'name', type: 'string', default: '' },
-			{ displayName: 'Почта', name: 'email', type: 'string', placeholder: 'name@email.com', default: '' },
 			{
-				displayName: 'Ваш ID (external_id)',
-				name: 'external_id',
-				type: 'string',
-				default: '',
-				description: 'ID клиента в вашей CRM, например 1c-00042',
-			},
-			{
-				displayName: 'Метки',
-				name: 'tags',
-				type: 'string',
-				default: '',
-				description: 'Через запятую. При обновлении заменяют старые метки целиком',
-			},
-			{
-				displayName: 'Свои поля (JSON)',
+				displayName: 'Custom Fields (JSON)',
 				name: 'custom_fields',
 				type: 'json',
 				default: '{}',
-				description: 'Ключ: переменная поля из «Поля контакта», например {"city": "Алматы"}',
+				description: 'Keys are field variables from Contact Fields in Wazzapo, for example {"city": "Almaty"}',
+			},
+			{ displayName: 'Email', name: 'email', type: 'string', placeholder: 'name@email.com', default: '' },
+			{
+				displayName: 'External ID',
+				name: 'external_id',
+				type: 'string',
+				default: '',
+				description: 'The customer ID in your own system',
+			},
+			{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+			{
+				displayName: 'Tags',
+				name: 'tags',
+				type: 'string',
+				default: '',
+				description: 'Comma-separated. On update they replace all existing tags.',
 			},
 		],
 	},
 	{
-		displayName: 'Не найден: пустой результат',
+		displayName: 'Return Empty Result When Not Found',
 		name: 'emptyWhenMissing',
 		type: 'boolean',
 		default: true,
@@ -215,21 +217,21 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['contact'], operation: ['find'] } },
 	},
 
-	// ─── Сделка ─────────────────────────────────────────────────────────
+	// ─── Deal ───────────────────────────────────────────────────────────
 	{
-		displayName: 'Действие',
+		displayName: 'Operation',
 		name: 'operation',
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: ['deal'] } },
 		options: [
-			{ name: 'Создать', value: 'create', action: 'Создать сделку' },
-			{ name: 'Перенести на этап', value: 'move', action: 'Перенести сделку на этап' },
+			{ name: 'Create', value: 'create', action: 'Create a deal' },
+			{ name: 'Move to Stage', value: 'move', action: 'Move a deal to a stage' },
 		],
 		default: 'create',
 	},
 	{
-		displayName: 'Воронка Name or ID',
+		displayName: 'Pipeline Name or ID',
 		name: 'pipelineId',
 		type: 'options',
 		typeOptions: { loadOptionsMethod: 'getPipelines' },
@@ -240,26 +242,26 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['deal'], operation: ['create'] } },
 	},
 	{
-		displayName: 'ID сделки',
+		displayName: 'Deal ID',
 		name: 'dealId',
 		type: 'string',
 		required: true,
 		default: '',
-		description: 'Поле id из ответа «Создать сделку» или из события deal.*',
+		description: 'The ID from the Create a Deal output or from a deal.* trigger event',
 		displayOptions: { show: { resource: ['deal'], operation: ['move'] } },
 	},
 	{
-		displayName: 'Воронка этапа Name or ID',
+		displayName: 'Pipeline Name or ID',
 		name: 'pipelineId',
 		type: 'options',
 		typeOptions: { loadOptionsMethod: 'getPipelines' },
 		default: '',
 		description:
-			'Только чтобы выбрать этап из списка; перенос в другую воронку API пока не поддерживает. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+			'Only used to list its stages; moving a deal to another pipeline is not supported by the API yet. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 		displayOptions: { show: { resource: ['deal'], operation: ['move'] } },
 	},
 	{
-		displayName: 'Этап Name or ID',
+		displayName: 'Stage Name or ID',
 		name: 'stageId',
 		type: 'options',
 		typeOptions: { loadOptionsMethod: 'getStages', loadOptionsDependsOn: ['pipelineId'] },
@@ -270,58 +272,64 @@ const properties: INodeProperties[] = [
 		displayOptions: { show: { resource: ['deal'], operation: ['move'] } },
 	},
 	{
-		displayName: 'Причина отказа',
+		displayName: 'Lost Reason',
 		name: 'lostReason',
 		type: 'string',
 		default: '',
-		description: 'Только для этапа «Отказ» (is_lost), до 500 знаков',
+		description: 'Only for a lost stage (is_lost), up to 500 characters',
 		displayOptions: { show: { resource: ['deal'], operation: ['move'] } },
 	},
 	{
-		displayName: 'Телефон клиента',
+		displayName: 'Customer Phone',
 		name: 'contactPhone',
 		type: 'string',
 		default: '',
 		placeholder: '77071234567',
-		description: 'Найдём контакт по номеру или создадим. Или заполните «ID контакта» ниже',
+		description:
+			'The contact is found by this number or created. Alternatively, set Contact ID in Additional Fields.',
 		displayOptions: { show: { resource: ['deal'], operation: ['create'] } },
 	},
 	{
-		displayName: 'Дополнительно',
+		displayName: 'Additional Fields',
 		name: 'dealFields',
 		type: 'collection',
-		placeholder: 'Добавить поле',
+		placeholder: 'Add Field',
 		default: {},
 		displayOptions: { show: { resource: ['deal'], operation: ['create'] } },
 		options: [
-			{ displayName: 'Название', name: 'title', type: 'string', default: '' },
-			{ displayName: 'Имя клиента', name: 'contact_name', type: 'string', default: '' },
 			{
-				displayName: 'ID контакта',
-				name: 'contact_id',
-				type: 'string',
-				default: '',
-				description: 'Существующий контакт вместо телефона',
-			},
-			{
-				displayName: 'Этап Name or ID',
-				name: 'stage_id',
-				type: 'options',
-				typeOptions: { loadOptionsMethod: 'getStages', loadOptionsDependsOn: ['pipelineId'] },
-				default: '',
-				description:
-					'Не выбран: первый этап воронки. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
-			},
-			{
-				displayName: 'Сумма, ₸',
+				displayName: 'Amount (KZT)',
 				name: 'amount_kzt',
 				type: 'number',
 				typeOptions: { numberPrecision: 2 },
 				default: 0,
-				description: 'В тенге; в API уйдёт в тиынах (×100)',
+				description: 'In Kazakhstani tenge; sent to the API in tiyn (×100)',
 			},
 			{
-				displayName: 'Ответственный Name or ID',
+				displayName: 'Contact ID',
+				name: 'contact_id',
+				type: 'string',
+				default: '',
+				description: 'An existing contact to use instead of Customer Phone',
+			},
+			{ displayName: 'Contact Name', name: 'contact_name', type: 'string', default: '' },
+			{
+				displayName: 'Custom Fields (JSON)',
+				name: 'custom_fields',
+				type: 'json',
+				default: '{}',
+				description: 'Keys are custom field IDs of the pipeline, as returned by GET /pipelines',
+			},
+			{
+				displayName: 'External ID',
+				name: 'external_id',
+				type: 'string',
+				default: '',
+				description:
+					'The request ID in your own system. A repeated call with the same ID returns the same deal instead of a duplicate.',
+			},
+			{
+				displayName: 'Responsible User Name or ID',
 				name: 'responsible_user_id',
 				type: 'options',
 				typeOptions: { loadOptionsMethod: 'getTeam' },
@@ -330,19 +338,15 @@ const properties: INodeProperties[] = [
 					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 			},
 			{
-				displayName: 'Ваш ID (external_id)',
-				name: 'external_id',
-				type: 'string',
+				displayName: 'Stage Name or ID',
+				name: 'stage_id',
+				type: 'options',
+				typeOptions: { loadOptionsMethod: 'getStages', loadOptionsDependsOn: ['pipelineId'] },
 				default: '',
-				description: 'ID заявки в вашей системе: повтор с тем же ID вернёт ту же сделку, а не дубль',
+				description:
+					'Defaults to the first stage of the pipeline. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
 			},
-			{
-				displayName: 'Свои поля (JSON)',
-				name: 'custom_fields',
-				type: 'json',
-				default: '{}',
-				description: 'Ключ: id поля из GET /pipelines (custom_fields[].id)',
-			},
+			{ displayName: 'Title', name: 'title', type: 'string', default: '' },
 		],
 	},
 ];
@@ -353,7 +357,7 @@ function parseJson(ctx: IExecuteFunctions, value: unknown, field: string, i: num
 	try {
 		return JSON.parse(String(value));
 	} catch {
-		throw new NodeOperationError(ctx.getNode(), `Поле «${field}»: неверный JSON`, { itemIndex: i });
+		throw new NodeOperationError(ctx.getNode(), `${field}: invalid JSON`, { itemIndex: i });
 	}
 }
 
@@ -369,11 +373,11 @@ export class Wazzapo implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Wazzapo',
 		name: 'wazzapo',
-		icon: 'file:wazzapo.png',
+		icon: { light: 'file:wazzapo.svg', dark: 'file:wazzapo.dark.svg' },
 		group: ['output'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
-		description: 'WhatsApp CRM Wazzapo: сообщения, шаблоны, контакты и сделки через API v2',
+		description: 'Send WhatsApp messages and templates, manage contacts and deals in Wazzapo CRM',
 		defaults: { name: 'Wazzapo' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -416,11 +420,11 @@ export class Wazzapo implements INodeType {
 						if (!name || !language) {
 							throw new NodeOperationError(
 								this.getNode(),
-								'Шаблон: выберите из списка или укажите имя|язык, например zapis_napominanie|ru',
+								'Template: choose one from the list or enter name|language, for example order_update|en',
 								{ itemIndex: i },
 							);
 						}
-						let components = parseJson(this, this.getNodeParameter('componentsJson', i, ''), 'Компоненты (JSON)', i);
+						let components = parseJson(this, this.getNodeParameter('componentsJson', i, ''), 'Components (JSON)', i);
 						if (components === undefined) {
 							const params = ((this.getNodeParameter('bodyParameters', i, {}) as IDataObject)
 								.parameter || []) as IDataObject[];
@@ -440,7 +444,7 @@ export class Wazzapo implements INodeType {
 					if (operation === 'find') {
 						const found = await findContactByPhone.call(this, phone);
 						if (!found && !this.getNodeParameter('emptyWhenMissing', i, true)) {
-							throw new NodeOperationError(this.getNode(), `Контакт с номером ${phone} не найден`, {
+							throw new NodeOperationError(this.getNode(), `No contact with phone ${phone}`, {
 								itemIndex: i,
 							});
 						}
@@ -453,7 +457,7 @@ export class Wazzapo implements INodeType {
 						}
 						const tags = tagsOf(f.tags);
 						if (tags) fields.tags = tags;
-						const custom = parseJson(this, f.custom_fields, 'Свои поля (JSON)', i);
+						const custom = parseJson(this, f.custom_fields, 'Custom Fields (JSON)', i);
 						if (custom && Object.keys(custom).length) fields.custom_fields = custom;
 						try {
 							result = await rawRequest.call(this, 'POST', '/contacts', { phone, ...fields });
@@ -478,7 +482,7 @@ export class Wazzapo implements INodeType {
 						if (f.contact_id) body.contact_id = f.contact_id;
 						else if (phone) body.contact = { phone, ...(f.contact_name ? { name: f.contact_name } : {}) };
 						else {
-							throw new NodeOperationError(this.getNode(), 'Нужен телефон клиента или ID контакта', {
+							throw new NodeOperationError(this.getNode(), 'Set Customer Phone or Contact ID', {
 								itemIndex: i,
 							});
 						}
@@ -489,13 +493,13 @@ export class Wazzapo implements INodeType {
 							body.amount = Math.round(Number(f.amount_kzt) * 100);
 							body.currency = 'KZT';
 						}
-						const custom = parseJson(this, f.custom_fields, 'Свои поля (JSON)', i);
+						const custom = parseJson(this, f.custom_fields, 'Custom Fields (JSON)', i);
 						if (custom && Object.keys(custom).length) body.custom_fields = custom;
 						try {
 							result = await rawRequest.call(this, 'POST', '/deals', body);
 							result = { created: true, ...result };
 						} catch (error) {
-							// повтор с тем же external_id: API отвечает 409 deal_exists, отдаём ту сделку
+							// repeated external_id: the API answers 409 deal_exists, return that deal
 							const err = errorOf(error);
 							const id = detailOf(err, 'deal_id');
 							if (httpStatusOf(error) !== 409 || err.code !== 'deal_exists' || !id) {
@@ -518,7 +522,7 @@ export class Wazzapo implements INodeType {
 					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
 					continue;
 				}
-				throw error;
+				throw asNodeError(this, error, i);
 			}
 		}
 		return [out];

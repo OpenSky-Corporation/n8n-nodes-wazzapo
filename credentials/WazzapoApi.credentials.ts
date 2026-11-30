@@ -10,27 +10,27 @@ export class WazzapoApi implements ICredentialType {
 
 	displayName = 'Wazzapo API';
 
-	icon = 'file:wazzapo.png' as const;
+	icon = { light: 'file:wazzapo.svg', dark: 'file:wazzapo.dark.svg' } as const;
 
 	documentationUrl = 'https://wazzapo.kz/help/api-i-sdk';
 
 	properties: INodeProperties[] = [
 		{
-			displayName: 'Ключ API',
+			displayName: 'API Key',
 			name: 'apiKey',
 			type: 'string',
 			typeOptions: { password: true },
 			default: '',
 			required: true,
 			description:
-				'Ключ из кабинета Wazzapo: Настройки → API. Вида wz_live_… (рабочий) или wz_test_… (тестовый, ничего не отправляет)',
+				'Create it in Wazzapo: Settings → API. A wz_live_… key works for real; a wz_test_… key runs in test mode and sends nothing.',
 		},
 		{
-			displayName: 'Адрес Wazzapo',
+			displayName: 'Base URL',
 			name: 'baseUrl',
 			type: 'string',
 			default: 'https://wazzapo.kz',
-			description: 'Менять не нужно, если вы не работаете с отдельной копией Wazzapo',
+			description: 'Leave as is unless you use a separate Wazzapo installation',
 		},
 	];
 
@@ -43,7 +43,7 @@ export class WazzapoApi implements ICredentialType {
 		},
 	};
 
-	// GET /api/v2/external/account: чей ключ; 200 значит ключ действует
+	// GET /api/v2/external/account: 200 means the key works
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: '={{$credentials.baseUrl.replace(/\\/+$/, "")}}/api/v2/external',

@@ -1,4 +1,4 @@
-// Копирует значки (png, svg) рядом с собранными узлами: n8n ищет file:wazzapo.png в папке узла.
+// Copies icons (png, svg) next to the built nodes: n8n looks for file:wazzapo.svg in the node folder.
 import { copyFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';

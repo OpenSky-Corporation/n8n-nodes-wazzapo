@@ -9,11 +9,11 @@ import type {
 	IWebhookFunctions,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 type Context = IExecuteFunctions | ILoadOptionsFunctions | IHookFunctions | IWebhookFunctions;
 
-/** Ошибка API v2: {"success": false, "error": {code, message, details}, "request_id"}. */
+/** API v2 error: {"success": false, "error": {code, message, details}, "request_id"}. */
 export interface WazzapoError {
 	code?: string;
 	message?: string;
@@ -65,7 +65,7 @@ export async function baseUrl(this: Context): Promise<string> {
 	return `${url}/api/v2/external`;
 }
 
-/** Запрос к /api/v2/external с ключом из учётных данных; ошибка без обработки (для своих проверок). */
+/** Request to /api/v2/external with the credential key; errors are not converted (for custom handling). */
 export async function rawRequest(
 	this: Context,
 	method: IHttpRequestMethods,
@@ -85,7 +85,7 @@ export async function rawRequest(
 	return this.helpers.httpRequestWithAuthentication.call(this, 'wazzapoApi', options);
 }
 
-/** То же, но ошибка API превращается в понятную ошибку узла с текстом Wazzapo. */
+/** Same, but an API error becomes a node error with the Wazzapo message. */
 export async function wazzapoApiRequest(
 	this: Context,
 	method: IHttpRequestMethods,
@@ -101,25 +101,35 @@ export async function wazzapoApiRequest(
 	}
 }
 
-/** Ошибка узла с текстом и кодом Wazzapo из тела ответа. */
+/** Node error with the Wazzapo message and code from the response body. */
 export function toNodeError(ctx: Context, error: unknown): NodeApiError {
 	const err = errorOf(error);
 	const status = httpStatusOf(error);
 	if (error instanceof NodeApiError) {
-		// n8n 2.x сам бросает NodeApiError с общим текстом («Your request is invalid…»),
-		// а new NodeApiError(уже NodeApiError) возвращает его без наших message и description
+		// n8n 2.x itself throws NodeApiError with a generic text ("Your request is invalid…"),
+		// and new NodeApiError(an existing NodeApiError) returns it without our message and description
 		if (err.message) error.message = err.message;
-		if (err.code) error.description = `${err.message ? `${err.message}. ` : ''}Код ошибки Wazzapo: ${err.code}`;
+		if (err.code) error.description = `${err.message ? `${err.message}. ` : ''}Wazzapo error code: ${err.code}`;
 		return error;
 	}
 	return new NodeApiError(ctx.getNode(), error as JsonObject, {
 		message: err.message || (error as Error).message,
-		description: err.code ? `Код ошибки Wazzapo: ${err.code}` : undefined,
+		description: err.code ? `Wazzapo error code: ${err.code}` : undefined,
 		httpCode: status ? String(status) : undefined,
 	});
 }
 
-/** Все страницы списка {data, next_cursor, has_more}, не больше max записей. */
+/** Error as it is if it is already a node error, otherwise wrapped in NodeOperationError. */
+export function asNodeError(
+	ctx: Context,
+	error: unknown,
+	itemIndex?: number,
+): NodeApiError | NodeOperationError {
+	if (error instanceof NodeApiError || error instanceof NodeOperationError) return error;
+	return new NodeOperationError(ctx.getNode(), error as Error, { itemIndex });
+}
+
+/** All pages of a {data, next_cursor, has_more} list, at most max records. */
 export async function wazzapoApiRequestAll(
 	this: Context,
 	path: string,
@@ -140,27 +150,27 @@ export async function wazzapoApiRequestAll(
 	return out.slice(0, max);
 }
 
-/** Только цифры номера: +7 (707) 123-45-67 → 77071234567. */
+/** Digits only: +7 (707) 123-45-67 → 77071234567. */
 export function digits(phone: string): string {
 	return String(phone || '').replace(/\D+/g, '');
 }
 
-/** Номер получателя для /messages/send: цифры, 8 в начале казахстанского номера на 7.
- * API сообщений 8 на 7 не меняет (87071234567 уйдёт в Meta с кодом страны 8 и не дойдёт),
- * а в n8n номера часто приходят из форм как 8 707 …; правило то же, что у контактов API. */
+/** Recipient for /messages/send: digits, a leading 8 of a Kazakhstan number becomes 7.
+ * The messages API does not do this (87071234567 would go to Meta with country code 8 and fail),
+ * while numbers from forms often come as 8 707 …; same rule as the contacts API. */
 export function recipient(phone: string): string {
 	const d = digits(phone);
 	return d.length === 11 && d.startsWith('8') ? `7${d.slice(1)}` : d;
 }
 
-/** Подробности ошибки: error.details, у старого API ещё и error.details.details (до 30.11.2026). */
+/** Error details: error.details, or error.details.details in older API versions. */
 export function detailOf(err: WazzapoError, key: string): string | undefined {
 	const d = err.details as IDataObject | undefined;
 	const v = d?.[key] ?? (d?.details as IDataObject | undefined)?.[key];
 	return v === undefined || v === null || v === '' ? undefined : String(v);
 }
 
-/** Контакт с точно таким номером: поиск ?search= ищет по части номера, поэтому сверяем целиком. */
+/** Contact with exactly this number: ?search= matches partial numbers, so compare in full. */
 export async function findContactByPhone(
 	this: Context,
 	phone: string,
@@ -175,7 +185,7 @@ export async function findContactByPhone(
 	return rows.find((c) => digits(String(c.phone || '')) === wanted);
 }
 
-// ─── Списки для выпадающих полей ──────────────────────────────────────────
+// ─── Dropdown options ───────────────────────────────────────────────────────
 
 export async function getPhoneNumbers(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 	const res = await wazzapoApiRequest.call(this, 'GET', '/phone-numbers', undefined, {
@@ -184,14 +194,14 @@ export async function getPhoneNumbers(this: ILoadOptionsFunctions): Promise<INod
 	return ((res?.data as IDataObject[]) || []).map((n) => ({
 		name: `${n.display_phone_number || n.phone_number_id}${n.verified_name ? ` (${n.verified_name})` : ''}`,
 		value: String(n.phone_number_id),
-		description: `Состояние: ${n.status}`,
+		description: `Status: ${n.status}`,
 	}));
 }
 
 export async function getPipelines(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
 	const rows = await wazzapoApiRequestAll.call(this, '/pipelines');
 	return rows.map((p) => ({
-		name: `${p.name}${p.is_default ? ' (основная)' : ''}`,
+		name: `${p.name}${p.is_default ? ' (default)' : ''}`,
 		value: String(p.id),
 	}));
 }
@@ -222,7 +232,7 @@ export async function getTemplates(this: ILoadOptionsFunctions): Promise<INodePr
 	return rows.map((t) => ({
 		name: `${t.name} (${t.language})`,
 		value: `${t.name}|${t.language}`,
-		description: `Переменных: ${t.variables_count ?? 0}, категория ${t.category}`,
+		description: `Variables: ${t.variables_count ?? 0}, category: ${t.category}`,
 	}));
 }
 
@@ -230,5 +240,5 @@ export async function getTeam(this: ILoadOptionsFunctions): Promise<INodePropert
 	const rows = await wazzapoApiRequestAll.call(this, '/team');
 	return rows
 		.filter((m) => m.is_active && m.role !== 'VIEWER')
-		.map((m) => ({ name: String(m.name || `Сотрудник ${m.id}`), value: String(m.id) }));
+		.map((m) => ({ name: String(m.name || `User ${m.id}`), value: String(m.id) }));
 }

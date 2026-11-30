@@ -10,34 +10,34 @@ import type {
 } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
-import { httpStatusOf, rawRequest, wazzapoApiRequest } from '../Wazzapo/GenericFunctions';
+import { httpStatusOf, rawRequest, toNodeError, wazzapoApiRequest } from '../Wazzapo/GenericFunctions';
 
-/** События вебхуков Wazzapo (app/schemas/webhook_schemas.py ALLOWED_EVENT_TYPES). */
+/** Wazzapo webhook events (the API's ALLOWED_EVENT_TYPES). */
 export const EVENTS: Array<{ name: string; value: string }> = [
-	{ name: 'Входящее сообщение (message.incoming)', value: 'message.incoming' },
-	{ name: 'Исходящее сообщение (message.outgoing)', value: 'message.outgoing' },
-	{ name: 'Статус сообщения (message.status)', value: 'message.status' },
-	{ name: 'Новый контакт (contact.created)', value: 'contact.created' },
-	{ name: 'Контакт изменён (contact.updated)', value: 'contact.updated' },
-	{ name: 'Диалог назначен (conversation.assigned)', value: 'conversation.assigned' },
-	{ name: 'Статус диалога (conversation.status_changed)', value: 'conversation.status_changed' },
-	{ name: 'Заметка в диалоге (conversation.note_added)', value: 'conversation.note_added' },
-	{ name: 'Новая сделка (deal.created)', value: 'deal.created' },
-	{ name: 'Сделка сменила этап (deal.stage_changed)', value: 'deal.stage_changed' },
-	{ name: 'Сделка изменена (deal.changed)', value: 'deal.changed' },
-	{ name: 'Сделка закрыта (deal.closed)', value: 'deal.closed' },
-	{ name: 'Новая задача (task.created)', value: 'task.created' },
-	{ name: 'Статус шаблона (template.status_updated)', value: 'template.status_updated' },
-	{ name: 'Качество шаблона (template.quality_changed)', value: 'template.quality_changed' },
-	{ name: 'Категория шаблона (template.category_changed)', value: 'template.category_changed' },
-	{ name: 'Статус счёта (invoice.status_changed)', value: 'invoice.status_changed' },
-	{ name: 'Номер подключён (session.connected)', value: 'session.connected' },
-	{ name: 'Номер отключён (session.disconnected)', value: 'session.disconnected' },
+	{ name: 'Contact Created (contact.created)', value: 'contact.created' },
+	{ name: 'Contact Updated (contact.updated)', value: 'contact.updated' },
+	{ name: 'Conversation Assigned (conversation.assigned)', value: 'conversation.assigned' },
+	{ name: 'Conversation Note Added (conversation.note_added)', value: 'conversation.note_added' },
+	{ name: 'Conversation Status Changed (conversation.status_changed)', value: 'conversation.status_changed' },
+	{ name: 'Deal Changed (deal.changed)', value: 'deal.changed' },
+	{ name: 'Deal Closed (deal.closed)', value: 'deal.closed' },
+	{ name: 'Deal Created (deal.created)', value: 'deal.created' },
+	{ name: 'Deal Stage Changed (deal.stage_changed)', value: 'deal.stage_changed' },
+	{ name: 'Invoice Status Changed (invoice.status_changed)', value: 'invoice.status_changed' },
+	{ name: 'Message Incoming (message.incoming)', value: 'message.incoming' },
+	{ name: 'Message Outgoing (message.outgoing)', value: 'message.outgoing' },
+	{ name: 'Message Status (message.status)', value: 'message.status' },
+	{ name: 'Number Connected (session.connected)', value: 'session.connected' },
+	{ name: 'Number Disconnected (session.disconnected)', value: 'session.disconnected' },
+	{ name: 'Task Created (task.created)', value: 'task.created' },
+	{ name: 'Template Category Changed (template.category_changed)', value: 'template.category_changed' },
+	{ name: 'Template Quality Changed (template.quality_changed)', value: 'template.quality_changed' },
+	{ name: 'Template Status Updated (template.status_updated)', value: 'template.status_updated' },
 ];
 
 const TOLERANCE_SECONDS = 300;
 
-/** Подпись Wazzapo v2: "v2=" + hex HMAC-SHA256(secret, `${timestamp}.${тело}`). */
+/** Wazzapo v2 signature: "v2=" + hex HMAC-SHA256(secret, `${timestamp}.${body}`). */
 export function signatureValid(
 	secret: string,
 	timestamp: string | undefined,
@@ -63,11 +63,11 @@ export class WazzapoTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Wazzapo Trigger',
 		name: 'wazzapoTrigger',
-		icon: 'file:wazzapo.png',
+		icon: { light: 'file:wazzapo.svg', dark: 'file:wazzapo.dark.svg' },
 		group: ['trigger'],
 		version: 1,
 		subtitle: '={{$parameter["events"].join(", ")}}',
-		description: 'Запускает сценарий, когда в Wazzapo происходит событие: сообщение, контакт, сделка…',
+		description: 'Starts the workflow when an event happens in Wazzapo: a message, contact, deal and more',
 		defaults: { name: 'Wazzapo Trigger' },
 		inputs: [],
 		outputs: [NodeConnectionTypes.Main],
@@ -75,16 +75,16 @@ export class WazzapoTrigger implements INodeType {
 		webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }],
 		properties: [
 			{
-				displayName: 'События',
+				displayName: 'Events',
 				name: 'events',
 				type: 'multiOptions',
 				options: EVENTS,
 				required: true,
 				default: ['message.incoming'],
-				description: 'На какие события подписаться',
+				description: 'The events to subscribe to',
 			},
 			{
-				displayName: 'Проверять подпись',
+				displayName: 'Verify Signature',
 				name: 'verifySignature',
 				type: 'boolean',
 				default: true,
@@ -92,7 +92,7 @@ export class WazzapoTrigger implements INodeType {
 					'Whether to reject requests without a valid X-Wazzapo-Signature-V2 (secret is saved when the trigger is activated)',
 			},
 			{
-				displayName: 'Только данные события',
+				displayName: 'Only Event Data',
 				name: 'onlyData',
 				type: 'boolean',
 				default: false,
@@ -113,10 +113,10 @@ export class WazzapoTrigger implements INodeType {
 						hook.url === this.getNodeWebhookUrl('default') &&
 						JSON.stringify([...((hook.event_types as string[]) || [])].sort()) === JSON.stringify(events);
 					if (same && hook.is_active) return true;
-					// адрес или события поменялись: старую подписку убираем, create сделает новую
+					// the URL or events changed: remove the old subscription, create() makes a new one
 					await rawRequest.call(this, 'DELETE', `/webhooks/${staticData.webhookId}`);
 				} catch (error) {
-					if (httpStatusOf(error) !== 404) throw error;
+					if (httpStatusOf(error) !== 404) throw toNodeError(this, error);
 				}
 				delete staticData.webhookId;
 				delete staticData.secret;

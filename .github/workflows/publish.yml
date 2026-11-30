@@ -1,4 +1,4 @@
-# Выпуск: тег v0.2.0 → npm @wazzapo/n8n-nodes-wazzapo. Trusted Publishing; пока он не настроен, ключ NPM_TOKEN
+# Release: tag vX.Y.Z → npm @wazzapo/n8n-nodes-wazzapo with provenance (npm Trusted Publishing; NPM_TOKEN only as a fallback)
 name: Publish
 on:
   push:
