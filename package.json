@@ -1,6 +1,6 @@
 {
-  "name": "n8n-nodes-wazzapo",
-  "version": "0.1.0",
+  "name": "@wazzapo/n8n-nodes-wazzapo",
+  "version": "0.2.0",
   "description": "Узлы n8n для Wazzapo (WhatsApp CRM): отправка сообщений и шаблонов, контакты, сделки, мгновенный триггер на события",
   "keywords": [
     "n8n-community-node-package",
@@ -14,7 +14,6 @@
     "name": "Wazzapo",
     "email": "info@wazzapo.kz"
   },
-  "private": true,
   "main": "index.js",
   "scripts": {
     "build": "node scripts/clean.mjs && tsc && node scripts/copy-icons.mjs",
@@ -23,7 +22,8 @@
     "lint": "tsc --noEmit"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "n8n": {
     "n8nNodesApiVersion": 1,
@@ -42,5 +42,12 @@
   },
   "peerDependencies": {
     "n8n-workflow": "*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenSky-Corporation/n8n-nodes-wazzapo.git"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
