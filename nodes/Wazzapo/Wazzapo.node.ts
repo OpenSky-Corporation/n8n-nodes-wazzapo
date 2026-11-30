@@ -9,6 +9,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import {
+	detailOf,
 	digits,
 	errorOf,
 	findContactByPhone,
@@ -19,6 +20,7 @@ import {
 	getTemplates,
 	httpStatusOf,
 	rawRequest,
+	recipient,
 	toNodeError,
 	wazzapoApiRequest,
 } from './GenericFunctions';
@@ -80,7 +82,7 @@ const properties: INodeProperties[] = [
 		required: true,
 		default: '',
 		placeholder: '77071234567',
-		description: 'Номер клиента с кодом страны, плюс и пробелы можно',
+		description: 'Номер клиента с кодом страны, плюс и пробелы можно; 8 в начале казахстанского номера заменим на 7',
 		displayOptions: { show: { resource: ['message'] } },
 	},
 	{
@@ -397,7 +399,7 @@ export class Wazzapo implements INodeType {
 				if (resource === 'message') {
 					const base = {
 						phone_number_id: this.getNodeParameter('phoneNumberId', i) as string,
-						to: digits(this.getNodeParameter('to', i) as string),
+						to: recipient(this.getNodeParameter('to', i) as string),
 					};
 					let body: IDataObject;
 					if (operation === 'sendText') {
@@ -458,7 +460,7 @@ export class Wazzapo implements INodeType {
 							result = { created: true, ...result };
 						} catch (error) {
 							const err = errorOf(error);
-							const id = err.details?.contact_id as string | undefined;
+							const id = detailOf(err, 'contact_id');
 							if (httpStatusOf(error) !== 409 || err.code !== 'contact_exists' || !id) {
 								throw toNodeError(this, error);
 							}
@@ -489,7 +491,19 @@ export class Wazzapo implements INodeType {
 						}
 						const custom = parseJson(this, f.custom_fields, 'Свои поля (JSON)', i);
 						if (custom && Object.keys(custom).length) body.custom_fields = custom;
-						result = await wazzapoApiRequest.call(this, 'POST', '/deals', body);
+						try {
+							result = await rawRequest.call(this, 'POST', '/deals', body);
+							result = { created: true, ...result };
+						} catch (error) {
+							// повтор с тем же external_id: API отвечает 409 deal_exists, отдаём ту сделку
+							const err = errorOf(error);
+							const id = detailOf(err, 'deal_id');
+							if (httpStatusOf(error) !== 409 || err.code !== 'deal_exists' || !id) {
+								throw toNodeError(this, error);
+							}
+							result = await wazzapoApiRequest.call(this, 'GET', `/deals/${encodeURIComponent(id)}`);
+							result = { created: false, ...result };
+						}
 					} else {
 						const dealId = this.getNodeParameter('dealId', i) as string;
 						const body: IDataObject = { stage_id: this.getNodeParameter('stageId', i) as string };

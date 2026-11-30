@@ -105,6 +105,13 @@ export async function wazzapoApiRequest(
 export function toNodeError(ctx: Context, error: unknown): NodeApiError {
 	const err = errorOf(error);
 	const status = httpStatusOf(error);
+	if (error instanceof NodeApiError) {
+		// n8n 2.x сам бросает NodeApiError с общим текстом («Your request is invalid…»),
+		// а new NodeApiError(уже NodeApiError) возвращает его без наших message и description
+		if (err.message) error.message = err.message;
+		if (err.code) error.description = `${err.message ? `${err.message}. ` : ''}Код ошибки Wazzapo: ${err.code}`;
+		return error;
+	}
 	return new NodeApiError(ctx.getNode(), error as JsonObject, {
 		message: err.message || (error as Error).message,
 		description: err.code ? `Код ошибки Wazzapo: ${err.code}` : undefined,
@@ -136,6 +143,21 @@ export async function wazzapoApiRequestAll(
 /** Только цифры номера: +7 (707) 123-45-67 → 77071234567. */
 export function digits(phone: string): string {
 	return String(phone || '').replace(/\D+/g, '');
+}
+
+/** Номер получателя для /messages/send: цифры, 8 в начале казахстанского номера на 7.
+ * API сообщений 8 на 7 не меняет (87071234567 уйдёт в Meta с кодом страны 8 и не дойдёт),
+ * а в n8n номера часто приходят из форм как 8 707 …; правило то же, что у контактов API. */
+export function recipient(phone: string): string {
+	const d = digits(phone);
+	return d.length === 11 && d.startsWith('8') ? `7${d.slice(1)}` : d;
+}
+
+/** Подробности ошибки: error.details, у старого API ещё и error.details.details (до 30.11.2026). */
+export function detailOf(err: WazzapoError, key: string): string | undefined {
+	const d = err.details as IDataObject | undefined;
+	const v = d?.[key] ?? (d?.details as IDataObject | undefined)?.[key];
+	return v === undefined || v === null || v === '' ? undefined : String(v);
 }
 
 /** Контакт с точно таким номером: поиск ?search= ищет по части номера, поэтому сверяем целиком. */

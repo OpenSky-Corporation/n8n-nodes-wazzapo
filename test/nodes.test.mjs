@@ -9,7 +9,21 @@ const { Wazzapo } = require('../dist/nodes/Wazzapo/Wazzapo.node.js');
 const { WazzapoTrigger, signatureValid, EVENTS } = require('../dist/nodes/WazzapoTrigger/WazzapoTrigger.node.js');
 const { WazzapoApi } = require('../dist/credentials/WazzapoApi.credentials.js');
 
+const { NodeApiError } = require('n8n-workflow');
+
 const BASE = 'https://wazzapo.kz/api/v2/external';
+
+/** Как бросает n8n 2.x: httpRequestWithAuthentication отдаёт готовую NodeApiError с общим текстом. */
+function n8nError(status, error) {
+	return new NodeApiError(
+		{ name: 'Wazzapo', type: 'wazzapo', typeVersion: 1, parameters: {} },
+		{
+			message: `Request failed with status code ${status}`,
+			httpCode: String(status),
+			response: { status, data: { success: false, error, request_id: 'r1' } },
+		},
+	);
+}
 
 function httpError(status, error) {
 	const e = new Error(`Request failed with status code ${status}`);
@@ -135,6 +149,62 @@ test('перенести сделку: POST /deals/{id}/move с причиной
 	await new Wazzapo().execute.call(c);
 	assert.equal(c.calls[0].url, `${BASE}/deals/d1/move`);
 	assert.deepEqual(c.calls[0].body, { stage_id: 's2', lost_reason: 'Дорого' });
+});
+
+test('живой n8n: 409 contact_exists в NodeApiError и details.details (прод до 30.11) обновляет контакт', async () => {
+	const c = ctx(
+		{ resource: 'contact', operation: 'upsert', phone: '+7 (700) 999-09-01', contactFields: { name: 'Тест' } },
+		[
+			n8nError(409, { code: 'contact_exists', message: 'Контакт с таким номером уже есть', details: { details: { contact_id: 'c9' } } }),
+			{ id: 'c9', name: 'Тест' },
+		],
+	);
+	const [[item]] = await new Wazzapo().execute.call(c);
+	assert.equal(c.calls[1].method, 'PATCH');
+	assert.equal(c.calls[1].url, `${BASE}/contacts/c9`);
+	assert.equal(item.json.created, false);
+});
+
+test('живой n8n: ошибка API показывает текст и код Wazzapo, а не общий текст n8n', async () => {
+	const c = ctx(
+		{ resource: 'contact', operation: 'upsert', phone: '77071234567', contactFields: {} },
+		[n8nError(422, { code: 'invalid_phone', message: 'Номер не похож на настоящий' })],
+	);
+	await assert.rejects(new Wazzapo().execute.call(c), (e) => {
+		assert.equal(e.message, 'Номер не похож на настоящий');
+		assert.match(e.description, /invalid_phone/);
+		return true;
+	});
+});
+
+test('создать сделку: повтор external_id (409 deal_exists) отдаёт ту же сделку, не ошибку', async () => {
+	const c = ctx(
+		{ resource: 'deal', operation: 'create', pipelineId: 'p1', contactPhone: '77071234567',
+			dealFields: { external_id: 'site-1' } },
+		[
+			n8nError(409, { code: 'deal_exists', message: 'Сделка с external_id site-1 уже есть', details: { deal_id: 'd7' } }),
+			{ id: 'd7', title: 'Заявка' },
+		],
+	);
+	const [[item]] = await new Wazzapo().execute.call(c);
+	assert.equal(c.calls[1].method, 'GET');
+	assert.equal(c.calls[1].url, `${BASE}/deals/d7`);
+	assert.equal(item.json.id, 'd7');
+	assert.equal(item.json.created, false);
+});
+
+test('создать сделку: новая сделка с created=true', async () => {
+	const c = ctx({ resource: 'deal', operation: 'create', pipelineId: 'p1', contactPhone: '77071234567', dealFields: {} }, [{ id: 'd1' }]);
+	const [[item]] = await new Wazzapo().execute.call(c);
+	assert.equal(item.json.created, true);
+});
+
+test('отправить текст: 8 в начале казахстанского номера меняется на 7, другие номера как есть', async () => {
+	for (const [to, want] of [['8 (707) 123-45-67', '77071234567'], ['+998 90 123 45 67', '998901234567']]) {
+		const c = ctx({ resource: 'message', operation: 'sendText', phoneNumberId: '1037', to, text: 'x' }, [{}]);
+		await new Wazzapo().execute.call(c);
+		assert.equal(c.calls[0].body.to, want);
+	}
 });
 
 test('подпись v2: верная проходит, чужая и старая нет', () => {
