@@ -249,7 +249,8 @@ test('триггер: удалённая в кабинете подписка (4
 
 test('список событий триггера совпадает с каталогом API', () => {
 	const allowed = [
-		'message.incoming', 'message.outgoing', 'message.status', 'message.edited', 'conversation.assigned',
+		'message.incoming', 'message.outgoing', 'message.status', 'message.edited', 'message.deleted',
+		'conversation.assigned',
 		'conversation.status_changed', 'conversation.note_added', 'session.connected', 'session.disconnected',
 		'deal.stage_changed', 'deal.closed', 'deal.created', 'deal.changed', 'contact.created', 'contact.updated',
 		'template.status_updated', 'template.quality_changed', 'template.category_changed',
