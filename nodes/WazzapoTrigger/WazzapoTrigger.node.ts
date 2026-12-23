@@ -24,6 +24,7 @@ export const EVENTS: Array<{ name: string; value: string }> = [
 	{ name: 'Deal Created (deal.created)', value: 'deal.created' },
 	{ name: 'Deal Stage Changed (deal.stage_changed)', value: 'deal.stage_changed' },
 	{ name: 'Invoice Status Changed (invoice.status_changed)', value: 'invoice.status_changed' },
+	{ name: 'Message Edited (message.edited)', value: 'message.edited' },
 	{ name: 'Message Incoming (message.incoming)', value: 'message.incoming' },
 	{ name: 'Message Outgoing (message.outgoing)', value: 'message.outgoing' },
 	{ name: 'Message Status (message.status)', value: 'message.status' },

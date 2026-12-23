@@ -36,7 +36,7 @@ customers). Leave **Base URL** as `https://wazzapo.kz`. The credential test call
 The Wazzapo node can also be used as a tool by the n8n AI Agent.
 
 **Wazzapo Trigger** node subscribes to the selected events when the workflow is activated and unsubscribes when it
-is deactivated: `message.incoming`, `message.outgoing`, `message.status`, `contact.created`, `contact.updated`,
+is deactivated: `message.incoming`, `message.outgoing`, `message.status`, `message.edited`, `contact.created`, `contact.updated`,
 `conversation.assigned`, `conversation.status_changed`, `conversation.note_added`, `deal.created`,
 `deal.stage_changed`, `deal.changed`, `deal.closed`, `task.created`, `template.status_updated`,
 `template.quality_changed`, `template.category_changed`, `invoice.status_changed`, `session.connected`,
